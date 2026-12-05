@@ -30,5 +30,10 @@ export function Chart({ dive, navigate }: { dive: Dive; navigate: (p: Point) => 
       <div className="fog-label">目视 {Math.round(fog)} m</div>
     </div>
     <footer className="chart-footer"><span>{location(p.x,p.y)}</span><span>点击海图航行 · 方向键或面板微调</span></footer>
+    {dive.cores.length > 0 && <footer className="chart-footer core-legend">
+      <span><i className="legend-diamond" /> 常规沉积芯</span>
+      <span><i className="legend-triangle" /> 补采短芯</span>
+      {dive.interpretations.length > 0 && <span><i className="legend-tie" /> 可按同一喷发解释的芯对（实线＝同源，虚色＝暂定）</span>}
+    </footer>}
   </section>;
 }

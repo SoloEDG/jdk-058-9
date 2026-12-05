@@ -4,6 +4,8 @@ import { Helm } from '../features/pilot';
 import { SensorPanel } from '../features/sensors';
 import { SamplePanel } from '../features/samples';
 import { MissionPanel } from '../features/mission';
+import { CorePanel } from '../features/stratigraphy';
+import { CorrelationPanel } from '../features/correlation';
 import { clock } from '../shared/format';
 import { useDive } from './useDive';
 
@@ -23,6 +25,8 @@ export function Workspace() {
       </aside>
       <SamplePanel dive={dive} sample={m.sample}/>
       <MissionPanel dive={dive} route={m.route} reset={m.reset}/>
+      <CorePanel dive={dive} drill={m.drill} selectedId={m.selectedCoreId} onSelect={m.selectCore}/>
+      <CorrelationPanel dive={dive} proposals={m.proposals} align={m.align} setAssignment={m.setAssignment} archive={m.archive}/>
     </div>
     <footer className="ship"><span><Anchor size={15}/> ROV－07 · 北沟调查航次</span>
       {m.following?<button onClick={m.stop}>停止航行</button>:dive.route&&dive.outcome==='active'?<button onClick={m.follow}>沿规划线路返航</button>:null}

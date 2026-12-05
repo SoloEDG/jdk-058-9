@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { distance, DOCK, type Point } from '../shared/geometry';
-import type { Channel, Dive } from '../shared/document';
-import { event, initialDive, planRoute } from '../features/mission';
+import type { Assignment, Channel, Dive } from '../shared/document';
+import { downloadStratigraphyArchive, event, initialDive, planRoute } from '../features/mission';
 import { maneuver } from '../features/pilot';
 import { bottleCount, collect } from '../features/samples';
 import { newReading, scanCost } from '../features/sensors';
 import { blocked } from '../features/terrain';
+import { drillCore, ERUPTION_CATALOG } from '../features/stratigraphy';
+import { buildProposals, naiveAlignment, reevaluateAll, reviseForShortCore } from '../features/correlation';
 
 function advance(dive:Dive,destination:Point,throttle:number, holdCourse=false) {
   const result=maneuver(dive.vehicle,destination,dive.time,throttle,holdCourse);
@@ -25,6 +27,7 @@ export function useDive() {
   const [throttle,setThrottle]=useState(3);
   const [channel,setChannel]=useState<Channel>('thermal');
   const [course,setCourse]=useState<Point[]>([]);
+  const [selectedCoreId,setSelectedCoreId]=useState<string|null>(null);
   const active=dive.outcome==='active';
 
   useEffect(()=>{
@@ -83,8 +86,65 @@ export function useDive() {
       if(current) setCourse(current.points.slice(1));
     }
   }
-  function reset() {
-    setCourse([]); setChannel('thermal'); setDive(initialDive());
+  function drill(short:boolean) {
+    setCourse([]);
+    setDive(d=>{
+      const cost=short?3:4;
+      if(d.outcome!=='active'||d.vehicle.charge<=cost) return d;
+      const core=drillCore(d.vehicle.position,d.time,d.cores.length+1,short);
+      let cores=[...d.cores,core];
+      let interpretations=d.interpretations;
+      if(short&&interpretations.length) {
+        // 补采短芯：已有解释按真实新增信息保留 / 扩展 / 排除
+        interpretations=reviseForShortCore(interpretations,core,cores,ERUPTION_CATALOG);
+        interpretations=reevaluateAll(interpretations,cores,ERUPTION_CATALOG);
+      } else if(interpretations.length) {
+        interpretations=reevaluateAll(interpretations,cores,ERUPTION_CATALOG);
+      }
+      const next={...d,cores,interpretations,vehicle:{...d.vehicle,charge:d.vehicle.charge-cost}};
+      return event(next,'core',`${core.station} ${short?'补采短芯':'钻取沉积芯'} · ${core.recoveredLength} cm · 识别 ${core.bands.length} 条暗色夹层${core.scour.length?` · ${core.scour.length} 处冲刷断面`:''}`);
+    });
+    setSelectedCoreId(null);
   }
-  return {dive,throttle,setThrottle,channel,setChannel,navigate,move,scan,sample,route,follow,reset,following:course.length>0,stop:()=>setCourse([])};
+  function proposals() {
+    setCourse([]);
+    setDive(d=>{
+      if(d.cores.length<2) return d;
+      const built=buildProposals(d.cores,ERUPTION_CATALOG);
+      const interpretations=reevaluateAll(built,d.cores,ERUPTION_CATALOG);
+      return event({...d,interpretations},'core',`生成 ${interpretations.length} 条喷发候选解释 · ${interpretations.filter(i=>i.status==='consistent').length} 条可按同一喷发解释`);
+    });
+  }
+  function align() {
+    setCourse([]);
+    setDive(d=>{
+      if(d.cores.length<2) return d;
+      const built=naiveAlignment(d.cores,ERUPTION_CATALOG);
+      const interpretations=reevaluateAll(built,d.cores,ERUPTION_CATALOG);
+      const conflicts=interpretations.filter(i=>i.status==='conflict').length;
+      return event({...d,interpretations},'core',`按颜色峰简单对齐黑带 · ${conflicts} 条解释出现年代/顺序冲突，说明色峰不能一一对应`);
+    });
+  }
+  function setAssignment(interpId:string,coreId:string,bandId:string|null,reason:Assignment['missingReason']) {
+    setDive(d=>{
+      if(!d.interpretations.some(i=>i.id===interpId)) return d;
+      const adjusted=d.interpretations.map(interp=>interp.id!==interpId?interp:{
+        ...interp,
+        assignments:interp.assignments.some(a=>a.coreId===coreId)
+          ?interp.assignments.map(a=>a.coreId===coreId?{coreId,bandId,missingReason:reason}:a)
+          :[...interp.assignments,{coreId,bandId,missingReason:reason}],
+      });
+      const interpretations=reevaluateAll(adjusted,d.cores,ERUPTION_CATALOG);
+      return event({...d,interpretations},'core',`调整 ${interpId} 在 ${coreId} 的安放假设并重新检验`);
+    });
+  }
+  function archive() {
+    downloadStratigraphyArchive(dive);
+  }
+  function reset() {
+    setCourse([]); setChannel('thermal'); setSelectedCoreId(null); setDive(initialDive());
+  }
+  return {dive,throttle,setThrottle,channel,setChannel,navigate,move,scan,sample,route,follow,reset,
+    following:course.length>0,stop:()=>setCourse([]),
+    drill,proposals,align,setAssignment,archive,selectedCoreId,selectCore:setSelectedCoreId};
 }

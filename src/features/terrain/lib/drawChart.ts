@@ -38,6 +38,31 @@ export function paintChart(ctx: CanvasRenderingContext2D, base: HTMLCanvasElemen
     const {x:sx,y:sy}=sample.position;
     ctx.fillStyle='#ffc785'; ctx.fillRect(sx-4,sy-4,8,8); ctx.fillText(`S${sample.id}`,sx+7,sy-7);
   }
+  // 取芯站位：短芯用空心三角，常规芯用实心菱形；可按同一喷发解释的芯对画连线
+  for(const interp of dive.interpretations) {
+    if(interp.status==='conflict') continue;
+    const placed=interp.assignments.filter(a=>a.bandId).map(a=>dive.cores.find(c=>c.id===a.coreId)).filter(Boolean);
+    if(placed.length<2) continue;
+    ctx.strokeStyle=interp.status==='consistent'?'#8fe0b855':'#e8cf8f44';
+    ctx.lineWidth=1.4; ctx.setLineDash([5,5]);
+    for(let i=1;i<placed.length;i++){
+      ctx.beginPath();ctx.moveTo(placed[i-1]!.position.x,placed[i-1]!.position.y);
+      ctx.lineTo(placed[i]!.position.x,placed[i]!.position.y);ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+  for(const core of dive.cores) {
+    const {x:cx,y:cy}=core.position;
+    ctx.beginPath();
+    if(core.short) {
+      ctx.moveTo(cx,cy-7);ctx.lineTo(cx+7,cy+5);ctx.lineTo(cx-7,cy+5);ctx.closePath();
+      ctx.strokeStyle='#b4ffe4';ctx.lineWidth=1.6;ctx.stroke();
+    } else {
+      ctx.moveTo(cx,cy-7);ctx.lineTo(cx+7,cy);ctx.lineTo(cx,cy+7);ctx.lineTo(cx-7,cy);ctx.closePath();
+      ctx.fillStyle='#13313b';ctx.fill();ctx.strokeStyle='#b4ffe4';ctx.lineWidth=1.6;ctx.stroke();
+    }
+    ctx.fillStyle='#cde8e2';ctx.font='11px monospace';ctx.fillText(core.station,cx+10,cy+4);
+  }
   dot(ctx,DOCK,10,'#86dddb38'); dot(ctx,DOCK,5,'#86dddb'); ctx.fillStyle='#b5e1df'; ctx.fillText('母船锚点',DOCK.x+14,DOCK.y+5);
   ctx.beginPath(); ctx.arc(x,y,20,0,Math.PI*2); ctx.strokeStyle='#8dffda85'; ctx.stroke();
   ctx.save(); ctx.translate(x,y); ctx.rotate(dive.vehicle.heading); ctx.beginPath(); ctx.moveTo(12,0);
